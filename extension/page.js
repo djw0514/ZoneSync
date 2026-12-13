@@ -1,10 +1,14 @@
-// Runs before page code. The only input from the extension is an IANA name
-// (or null). There is no access here to chrome.storage, the IP, or site rules.
+// The extension supplies an IANA time zone and an optional BCP 47 locale.
+// No access here to chrome.storage, the user's IP, or the website list.
 (() => {
   'use strict';
-  const present = 'ip-time-zone/present/v1';
+  const present = 'ip-time-zone/present/v2';
   if (!window.dispatchEvent(new Event(present, { cancelable: true }))) return;
   window.addEventListener(present, event => event.preventDefault());
+  // Undo the v1.0.0 wrappers on open tabs before capturing native methods.
+  if (!window.dispatchEvent(new Event('ip-time-zone/present/v1', { cancelable: true }))) {
+    window.dispatchEvent(new CustomEvent('ip-time-zone/change/v1', { detail: null }));
+  }
 
   const D = Date;
   const proto = D.prototype;
@@ -19,12 +23,14 @@
   const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const pad = (n, digits = 2) => String(n).padStart(digits, '0');
   const replacements = [];
+  const languageReplacements = [];
   let zone = null;
+  let locale = null;
+  let languages = null;
   let offsets, names;
   let lastInstant = NaN;
   let lastOffset;
   let lastWall;
-  let installed = false;
 
   // All instants, UTC methods and epoch arithmetic stay native. Only operations
   // that use the default local time convert between instants and wall time.
@@ -142,7 +148,17 @@
     return part === 'time' ? timePart : datePart + ' ' + timePart;
   }
 
+  function withLanguage(args, position = 0) {
+    const requested = args[position];
+    if (locale && (requested === undefined || (Array.isArray(requested) && requested.length === 0))) {
+      // Proxy handlers receive a fresh argument array, never the caller's array.
+      args[position] = locale;
+    }
+    return args;
+  }
+
   function localized(args) {
+    withLanguage(args);
     const options = args[1];
     if (options === null) return args; // Let Intl throw the native TypeError.
     const fallback = zone;
@@ -158,20 +174,69 @@
     })];
   }
 
-  function replace(object, key, value) {
+  function replace(object, key, value, group = replacements) {
     const descriptor = Object.getOwnPropertyDescriptor(object, key);
     if (!descriptor || !('value' in descriptor)) return;
-    replacements.push({ object, key, descriptor, value });
+    group.push({ object, key, descriptor, value, slot: 'value' });
   }
 
-  function method(object, key, impl) {
+  function method(object, key, impl, group = replacements) {
     const original = object?.[key];
     if (typeof original !== 'function') return;
     replace(object, key, new Proxy(original, {
       apply(target, receiver, args) {
-        return zone ? impl(receiver, args, target) : Reflect.apply(target, receiver, args);
+        const active = group === languageReplacements ? locale : zone;
+        return active ? impl(receiver, args, target) : Reflect.apply(target, receiver, args);
       }
-    }));
+    }), group);
+  }
+
+  function prepareLanguage() {
+    const nav = globalThis.Navigator?.prototype;
+    if (nav) {
+      for (const key of ['language', 'languages']) {
+        const descriptor = Object.getOwnPropertyDescriptor(nav, key);
+        if (!descriptor?.get) continue;
+        const value = new Proxy(descriptor.get, {
+          apply(target, receiver, args) {
+            const native = Reflect.apply(target, receiver, args);
+            if (!locale || receiver !== globalThis.navigator) return native;
+            return key === 'language' ? locale : languages;
+          }
+        });
+        languageReplacements.push({ object: nav, key, descriptor, value, slot: 'get' });
+      }
+    }
+
+    // DateTimeFormat and Date#toLocale* also need timeZone, handled below.
+    for (const key of ['NumberFormat', 'Collator', 'PluralRules', 'RelativeTimeFormat',
+      'ListFormat', 'DisplayNames', 'Segmenter', 'DurationFormat']) {
+      const Original = Intl[key];
+      if (typeof Original !== 'function') continue;
+      const Format = new Proxy(Original, {
+        apply(target, receiver, args) {
+          return Reflect.apply(target, receiver, withLanguage(args));
+        },
+        construct(target, args, newTarget) {
+          return Reflect.construct(target, withLanguage(args), newTarget);
+        }
+      });
+      replace(Intl, key, Format, languageReplacements);
+      replace(Original.prototype, 'constructor', Format, languageReplacements);
+    }
+
+    const localize = (object, key, position = 0) => method(object, key,
+      (receiver, args, original) => Reflect.apply(original, receiver, withLanguage(args, position)),
+      languageReplacements);
+    localize(Number.prototype, 'toLocaleString');
+    localize(BigInt.prototype, 'toLocaleString');
+    localize(String.prototype, 'localeCompare', 1);
+    localize(String.prototype, 'toLocaleUpperCase');
+    localize(String.prototype, 'toLocaleLowerCase');
+    for (const name of ['ZonedDateTime', 'PlainDateTime', 'PlainDate', 'PlainTime',
+      'PlainYearMonth', 'PlainMonthDay', 'Duration']) {
+      localize(TemporalAPI?.[name]?.prototype, 'toLocaleString');
+    }
   }
 
   function prepare() {
@@ -241,29 +306,49 @@
     }
   }
 
-  function change(next) {
-    if (next !== null && (typeof next !== 'string' || !/^[A-Za-z][\w+/-]{0,79}$/.test(next))) return;
-    if (next === zone) return;
-    try {
-      if (next && new F().resolvedOptions().timeZone === next) next = null;
-      if (next) {
-        offsets = new F('en-US', { timeZone: next, timeZoneName: 'longOffset' });
-        names = new F(undefined, { timeZone: next, timeZoneName: 'long' });
-      }
-    } catch { return; }
-    zone = next;
-    lastInstant = NaN;
-    lastWall = undefined;
-    if (installed === Boolean(zone)) return;
-    if (!replacements.length) prepare();
-    for (const { object, key, descriptor, value } of replacements) {
-      // Respect changes made by the site after installation, e.g. fake timers.
+  function setBindings(group, active) {
+    for (const { object, key, descriptor, value, slot } of group) {
+      // Do not overwrite unrelated changes made by the page, e.g. fake timers.
       const current = Object.getOwnPropertyDescriptor(object, key);
-      if (current?.value !== (zone ? descriptor.value : value)) continue;
-      Reflect.defineProperty(object, key, { ...descriptor, value: zone ? value : descriptor.value });
+      if (current?.[slot] !== (active ? descriptor[slot] : value)) continue;
+      Reflect.defineProperty(object, key, active ? { ...descriptor, [slot]: value } : descriptor);
     }
-    installed = Boolean(zone);
   }
 
-  window.addEventListener('ip-time-zone/change/v1', event => change(event.detail));
+  function change(next, nextLocale) {
+    if (next !== null && (typeof next !== 'string' || !/^[A-Za-z][\w+/-]{0,79}$/.test(next))) return;
+    if (nextLocale !== null && (typeof nextLocale !== 'string' || !/^[a-z]{2,3}-[A-Z]{2}$/.test(nextLocale))) return;
+    if (!next) nextLocale = null;
+    if (next === zone && nextLocale === locale) return;
+    try {
+      if (next && !nextLocale && new F().resolvedOptions().timeZone === next) next = null;
+      if (next) {
+        offsets = new F('en-US', { timeZone: next, timeZoneName: 'longOffset' });
+        names = new F(nextLocale ?? undefined, { timeZone: next, timeZoneName: 'long' });
+      }
+    } catch { return; }
+    const previousZone = zone;
+    const previousLocale = locale;
+    zone = next;
+    locale = nextLocale;
+    lastInstant = NaN;
+    lastWall = undefined;
+    if (Boolean(previousZone) !== Boolean(zone)) {
+      if (!replacements.length) prepare();
+      setBindings(replacements, !!zone);
+    }
+    if (previousLocale !== locale) {
+      languages = locale ? Object.freeze([locale, locale.split('-')[0]]) : null;
+      if (Boolean(previousLocale) !== Boolean(locale)) {
+        if (!languageReplacements.length) prepareLanguage();
+        setBindings(languageReplacements, !!locale);
+      }
+      window.dispatchEvent(new Event('languagechange'));
+    }
+  }
+
+  window.addEventListener('ip-time-zone/profile/v2', event => {
+    const profile = event.detail;
+    if (profile) change(profile.zone, profile.locale);
+  });
 })();

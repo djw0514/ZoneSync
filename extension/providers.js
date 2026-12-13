@@ -1,7 +1,9 @@
+import { inferLocale } from './locales.js';
+
 const sources = [
   {
     name: 'ipwho.is',
-    url: 'https://ipwho.is/?fields=success,ip,timezone.id',
+    url: 'https://ipwho.is/?fields=success,ip,timezone.id,country_code,region_code',
     zone: data => data.success === true && data.timezone?.id
   },
   {
@@ -57,7 +59,9 @@ export async function lookup(signal, { request = fetch, timeout = 5500 } = {}) {
       signal.throwIfAborted();
       const zone = data && source.zone(data);
       if (validAddress(data?.ip) && validZone(zone)) {
-        return { provider: source.name, ip: data.ip, zone };
+        // Retain the derived preference only, never the regional lookup data.
+        const locale = inferLocale(data.country_code ?? data.country, data.region_code);
+        return { provider: source.name, ip: data.ip, zone, locale };
       }
       failures.push('invalid');
     } catch (error) {

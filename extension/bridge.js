@@ -2,19 +2,21 @@
 // extension settings, trigger arbitrary requests or read the user's list.
 (() => {
   'use strict';
-  if (globalThis.ipTimeZoneBridge) return;
-  globalThis.ipTimeZoneBridge = true;
+  if (globalThis.ipTimeZoneBridge === 2) return;
+  globalThis.ipTimeZoneBridge = 2;
 
   const rules = globalThis.ipTimeZoneRules;
   const isTop = window === window.top;
   let policy;
   let revision = 0;
-  let last;
+  let lastZone, lastLocale;
 
   function apply(zone) {
-    if (last === zone) return;
-    last = zone;
-    window.dispatchEvent(new CustomEvent('ip-time-zone/change/v1', { detail: zone }));
+    const locale = zone && policy?.languageEnabled ? policy.locale ?? null : null;
+    if (lastZone === zone && lastLocale === locale) return;
+    lastZone = zone;
+    lastLocale = locale;
+    window.dispatchEvent(new CustomEvent('ip-time-zone/profile/v2', { detail: { zone, locale } }));
   }
 
   async function refresh(next) {

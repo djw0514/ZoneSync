@@ -13,6 +13,7 @@ async function verify(channel) {
     const count = requests.length;
     const start = Date.now();
     network.zone = 'Asia/Tokyo';
+    network.country = 'JP';
     await web.bringToFront();
     await popup.close();
     log('Waiting for the real browser alarm, mock network only');
@@ -20,12 +21,14 @@ async function verify(channel) {
     const seconds = Math.round((Date.now() - start) / 1000);
     for (const frame of web.frames()) {
       await until(async () => (await frame.evaluate(() =>
-        Intl.DateTimeFormat().resolvedOptions().timeZone)) === network.zone, 'automatic zone change');
+        Intl.DateTimeFormat().resolvedOptions().timeZone)) === network.zone &&
+        (await frame.evaluate(() => navigator.language)) === 'ja-JP', 'automatic time zone and language change');
     }
     assert.ok(seconds >= 110, 'detected duplicate synchronization');
     assert.equal(requests.length, count + 1);
     await web.reload();
     assert.equal(await web.evaluate(() => window.first.zone), network.zone);
+    assert.equal(await web.evaluate(() => window.first.language), 'ja-JP');
     assert.deepEqual(errors, []);
     log('PASS unattended automatic update after ' + seconds + 's, including existing frames and next navigation');
   });

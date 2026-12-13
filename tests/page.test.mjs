@@ -13,7 +13,8 @@ function createPage() {
   run('globalThis.window = globalThis; globalThis.Temporal = undefined');
   run('const Orig = Date, origHours = Date.prototype.getHours, origIntl = Intl.DateTimeFormat;');
   const install = () => run(source);
-  const change = zone => bus.dispatchEvent(Object.assign(new Event('ip-time-zone/change/v1'), { detail: zone }));
+  const change = (zone, locale = null) => bus.dispatchEvent(Object.assign(
+    new Event('ip-time-zone/profile/v2'), { detail: { zone, locale } }));
   install();
   return { run, change, install };
 }
@@ -143,4 +144,55 @@ test('repeated injection, zone change, invalid input, live restore, and later re
     change(null);
     assert.equal(run('Date.prototype.getHours === siteMethod'), true);
   });
+});
+
+test('default language changes formatting, keeps explicit arguments, and fully restores on pause', () => {
+  const { run, change } = createPage();
+  run(`
+    class Navigator {
+      get language() { return 'zh-CN'; }
+      get languages() { return Object.freeze(['zh-CN', 'zh']); }
+    }
+    globalThis.Navigator = Navigator;
+    globalThis.navigator = new Navigator();
+    const originalLanguage = Object.getOwnPropertyDescriptor(Navigator.prototype, 'language').get;
+    const nativeNumber = Intl.NumberFormat;
+    const numberString = Number.prototype.toLocaleString;
+    const nativeCollator = Intl.Collator;
+    const date = new Date('2026-02-01T22:02:03Z');
+    const changes = [];
+    addEventListener('languagechange', () => changes.push(navigator.language));
+  `);
+  change('Europe/Berlin', 'de-DE');
+  assert.equal(run('navigator.language'), 'de-DE');
+  assert.equal(run('navigator.languages.join(",")'), 'de-DE,de');
+  assert.equal(run('navigator.languages === navigator.languages && Object.isFrozen(navigator.languages)'), true);
+  assert.equal(run('new Intl.DateTimeFormat().resolvedOptions().locale'), 'de-DE');
+  assert.equal(run('date.toLocaleString() === date.toLocaleString("de-DE",{timeZone:"Europe/Berlin"})'), true);
+  assert.equal(run('new Intl.DateTimeFormat("ja-JP").resolvedOptions().locale'), 'ja-JP');
+  assert.equal(run('new Intl.DateTimeFormat(undefined,{timeZone:"UTC"}).resolvedOptions().timeZone'), 'UTC');
+  assert.equal(run('new Intl.DateTimeFormat([]).resolvedOptions().locale'), 'de-DE');
+  assert.equal(run('new Intl.NumberFormat().constructor === Intl.NumberFormat'), true);
+  assert.equal(run('new Intl.NumberFormat("en-US").format(1000.5)'), '1,000.5');
+  assert.equal(run('(1000.5).toLocaleString()'), '1.000,5');
+  assert.equal(run('(1000n).toLocaleString()'), '1.000');
+  assert.equal(run('new Intl.PluralRules().resolvedOptions().locale'), 'de');
+  assert.equal(run('new Intl.Collator().resolvedOptions().locale'), 'de');
+  assert.throws(() => run('new Intl.NumberFormat(null)'), { name: 'TypeError' });
+  assert.throws(() => run('new Intl.DateTimeFormat("not_a_tag")'), { name: 'RangeError' });
+  change('Europe/Istanbul', 'tr-TR');
+  change('Europe/Istanbul', 'tr-TR');
+  assert.equal(run('"i".toLocaleUpperCase()'), 'İ');
+  assert.equal(run('"i".toLocaleUpperCase("en-US")'), 'I');
+  change('Europe/Istanbul', null);
+  assert.equal(run('new Intl.DateTimeFormat().resolvedOptions().timeZone'), 'Europe/Istanbul');
+  assert.equal(run('navigator.language'), 'zh-CN');
+  assert.equal(run('changes.join(",")'), 'de-DE,tr-TR,zh-CN');
+  assert.equal(run('Intl.NumberFormat === nativeNumber && Intl.Collator === nativeCollator'), true);
+  assert.equal(run('Number.prototype.toLocaleString === numberString'), true);
+  assert.equal(run("Object.getOwnPropertyDescriptor(Navigator.prototype, 'language').get === originalLanguage"), true);
+  change('Asia/Tokyo', 'ja-JP');
+  change(null);
+  assert.equal(run('navigator.language'), 'zh-CN');
+  assert.equal(run('Intl.DateTimeFormat === origIntl && Date === Orig'), true);
 });

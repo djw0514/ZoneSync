@@ -1,10 +1,12 @@
 import { zones, width } from './early/catalog.js';
 import { lookup, validZone } from './providers.js';
-import { defaults, intervals, rules, updatePolicy } from './settings.js';
+import { defaults, intervals, rules, updatePolicy, withDefaults } from './settings.js';
+import { activeLocale, locales, localeWidth } from './locales.js';
+import { syncLanguageHeaders, updateLanguageTab } from './language-headers.js';
 
 const ALARM = 'ip-time-zone-sync';
 const SCRIPT = 'ip-time-zone-early';
-const read = () => chrome.storage.local.get(defaults);
+const read = () => chrome.storage.local.get(defaults).then(withDefaults);
 let pending = Promise.resolve();
 let inFlight = null;
 
@@ -29,9 +31,16 @@ async function setEarlyScript(policy) {
 
   const index = zones.indexOf(policy.zone);
   if (index < 0) throw new Error('新时区暂未收录，已使用异步同步');
+  const language = locales.indexOf(activeLocale(policy));
+  const js = [];
+  if (language >= 0) {
+    js.push('early/locales-' + Math.floor(language / localeWidth) + '.js',
+      'early/select-' + (language % localeWidth) + '.js');
+  }
+  js.push('early/row-' + Math.floor(index / width) + '.js', 'early/pick-' + (index % width) + '.js');
   const next = {
     id: SCRIPT,
-    js: ['early/row-' + Math.floor(index / width) + '.js', 'early/pick-' + (index % width) + '.js'],
+    js,
     matches: rules.earlyPatterns(policy),
     runAt: 'document_start',
     world: 'MAIN',
@@ -58,6 +67,12 @@ async function schedule(state) {
 
 async function commit(state) {
   try {
+    await syncLanguageHeaders(state.policy);
+    state.headerError = false;
+  } catch {
+    state.headerError = true;
+  }
+  try {
     await setEarlyScript(state.policy);
     state.earlyError = false;
   } catch {
@@ -68,7 +83,7 @@ async function commit(state) {
   await chrome.storage.local.set(state);
   await schedule(state);
   const active = rules.active(state.policy);
-  const warning = active && (state.error || state.earlyError);
+  const warning = state.headerError || (active && (state.error || state.earlyError));
   const title = !state.policy.enabled ? '已暂停' : !active ? '等待添加网站' :
     state.policy.zone ?? '等待同步';
   await Promise.all([
@@ -86,7 +101,7 @@ async function finish(controller, result) {
     state.lastAttempt = Date.now();
     state.error = result.error ?? null;
     if (!result.error) {
-      state.policy = { ...state.policy, zone: result.zone };
+      state.policy = { ...state.policy, zone: result.zone, locale: result.locale };
       state.lastSuccess = state.lastAttempt;
       state.provider = result.provider;
       await chrome.storage.session.set({ ip: result.ip });
@@ -130,6 +145,7 @@ async function configure(action) {
     inFlight = null;
     await chrome.storage.session.set({ ip: null, checking: false });
     state.policy.zone = null;
+    state.policy.locale = null;
     Object.assign(state, { error: null, lastAttempt: 0, lastSuccess: 0, provider: null });
   }
   await commit(state);
@@ -154,6 +170,63 @@ chrome.runtime.onInstalled.addListener(() => {
 chrome.runtime.onStartup.addListener(() => serialize(() => start('startup')));
 chrome.alarms.onAlarm.addListener(alarm => {
   if (alarm.name === ALARM) serialize(() => start('alarm'));
+});
+
+// Only tab IDs of currently selected pages are used for request matching.
+// No addresses are stored, and matching never initiates an IP lookup.
+// A tab's "loading" notification can arrive after its first inline fetch.
+// Start updating when the top-level response arrives. Do not subscribe to
+// bodies, headers, subresource requests or blocking events. A redirect or
+// no-content response does not itself replace the currently active document.
+const documents = { urls: ['http://*/*', 'https://*/*'], types: ['main_frame'] };
+const provisional = new Map();
+function clearProvisional(tabId) {
+  clearTimeout(provisional.get(tabId));
+  provisional.delete(tabId);
+}
+
+async function prepareTab(tabId, url) {
+  const changed = await updateLanguageTab(tabId, url);
+  if (!changed && !provisional.has(tabId)) return;
+  // A download may produce a response without committing a document or
+  // emitting any tab updates. Check the actual page if no commit follows.
+  clearProvisional(tabId);
+  const timer = setTimeout(() => serialize(async () => {
+    if (provisional.get(tabId) !== timer) return;
+    provisional.delete(tabId);
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    await updateLanguageTab(tabId, tab?.url);
+  }), 250);
+  provisional.set(tabId, timer);
+}
+
+function committedTab(tabId, url) {
+  clearProvisional(tabId);
+  return updateLanguageTab(tabId, url);
+}
+
+chrome.webRequest.onHeadersReceived.addListener(({ tabId, frameId, url, statusCode }) => {
+  if (tabId < 0 || frameId !== 0 || statusCode === 204 || statusCode === 205 ||
+      (statusCode >= 300 && statusCode < 400 && statusCode !== 304)) return;
+  serialize(() => prepareTab(tabId, url));
+}, documents);
+
+// The committed tab URL is authoritative for redirects, failed navigations,
+// downloads and same-document changes (pushState, back/forward, etc.).
+chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (change.url !== undefined || change.status === 'loading' || change.status === 'complete') {
+    serialize(() => committedTab(tabId, change.url ?? tab.url));
+  }
+});
+chrome.tabs.onRemoved.addListener(tabId => {
+  serialize(() => committedTab(tabId, null));
+});
+chrome.tabs.onReplaced.addListener((newId, oldId) => {
+  serialize(async () => {
+    await committedTab(oldId, null);
+    const tab = await chrome.tabs.get(newId).catch(() => null);
+    if (tab) await committedTab(newId, tab.url);
+  });
 });
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
@@ -186,6 +259,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 serialize(async () => {
   const state = await read();
   if (state.policy.zone && !validZone(state.policy.zone)) state.policy.zone = null;
+  if (!state.policy.zone || !locales.includes(state.policy.locale)) state.policy.locale = null;
   await chrome.storage.session.set({ checking: false });
   await commit(state);
 });

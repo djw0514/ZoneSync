@@ -18,15 +18,16 @@ test('only valid IP literals and supported IANA time zones enter storage', () =>
   }
 });
 
-test('primary success avoids fallback and returns only IP, zone and provider', async () => {
+test('primary success uses the same geographic lookup for language and time zone', async () => {
   const seen = [];
   const result = await lookup(signal(), { request: async (url, init) => {
     seen.push({ url, init });
-    return json({ success: true, ip: '203.0.113.8', city: 'Ignored', timezone: { id: 'Asia/Kolkata' } });
+    return json({ success: true, ip: '203.0.113.8', city: 'Ignored', country_code: 'IN',
+      region_code: 'DL', timezone: { id: 'Asia/Kolkata' } });
   } });
-  assert.deepEqual(result, { ip: '203.0.113.8', zone: 'Asia/Kolkata', provider: 'ipwho.is' });
+  assert.deepEqual(result, { ip: '203.0.113.8', zone: 'Asia/Kolkata', locale: 'hi-IN', provider: 'ipwho.is' });
   assert.equal(seen.length, 1);
-  assert.equal(seen[0].url, 'https://ipwho.is/?fields=success,ip,timezone.id');
+  assert.equal(seen[0].url, 'https://ipwho.is/?fields=success,ip,timezone.id,country_code,region_code');
   const { init } = seen[0];
   assert.equal(init.credentials, 'omit');
   assert.equal(init.cache, 'no-store');
@@ -43,9 +44,9 @@ test('bad status, malformed data, missing IP and invalid zones all use a separat
     () => ({ ok: true, json: () => { throw new SyntaxError('bad JSON'); } })
   ]) {
     const request = async url => url === 'https://ipapi.co/json/' ?
-      json({ ip: '2001:db8::1', timezone: 'Pacific/Auckland' }) : failed();
+      json({ ip: '2001:db8::1', timezone: 'Pacific/Auckland', country_code: 'NZ' }) : failed();
     assert.deepEqual(await lookup(signal(), { request }), {
-      ip: '2001:db8::1', zone: 'Pacific/Auckland', provider: 'ipapi.co'
+      ip: '2001:db8::1', zone: 'Pacific/Auckland', locale: 'en-NZ', provider: 'ipapi.co'
     });
   }
 });

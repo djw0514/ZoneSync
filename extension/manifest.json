@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "时区随行 · IP 自动时区",
+  "name": "时区随行 · IP 时区与语言同步",
   "short_name": "时区随行",
-  "description": "根据浏览器出口 IP 自动同步网页时区，支持夏令时、手动刷新和一键暂停。不会修改系统时间。",
-  "version": "1.0.0",
+  "description": "根据出口 IP 同步网页时区和首选语言。可指定网站或页面，单独关闭语言同步。不会修改系统时间或浏览器菜单语言。",
+  "version": "1.1.0",
   "minimum_chrome_version": "120",
-  "permissions": ["alarms", "storage", "scripting"],
+  "permissions": ["alarms", "storage", "scripting", "declarativeNetRequestWithHostAccess", "webRequest"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "icons": {

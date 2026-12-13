@@ -1,12 +1,13 @@
 {
   "name": "ip-time-zone",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "generate": "node tools/generate-zones.mjs",
     "test": "node --test",
     "test:browser": "node tests/browser.mjs",
+    "test:language": "node tests/language-browser.mjs",
     "test:alarm": "node tests/automatic.mjs",
     "test:reload": "node tests/reload.mjs",
     "package": "python -B tools/package.py"

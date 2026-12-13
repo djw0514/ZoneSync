@@ -30,6 +30,10 @@ for (const channel of choices.length ? choices : ['chrome', 'msedge']) {
       const reloadZone = async (mode, zone, error = null) => {
         network.mode = mode;
         network.zone = zone;
+        network.country = ({
+          'Australia/Adelaide': 'AU', 'Asia/Tokyo': 'JP', 'Pacific/Chatham': 'NZ'
+        })[zone] ?? 'US';
+        network.region = '';
         const count = requests.length;
         const before = (await read()).lastAttempt;
         await click('#sync');
@@ -48,6 +52,8 @@ for (const channel of choices.length ? choices : ['chrome', 'msedge']) {
       const check = await settled();
       assert.equal(check.policy.zone, target);
       assert.equal(check.earlyError, false);
+      assert.equal(check.headerError, false);
+      assert.equal(check.policy.locale, 'en-US');
       assert.equal((await alarms())[0].periodInMinutes, 5);
       assert.equal((await early())[0].allFrames, true);
       assert.deepEqual(requests, ['ipwho.is']);
@@ -183,6 +189,7 @@ for (const channel of choices.length ? choices : ['chrome', 'msedge']) {
       await reloadZone('fallback', 'Australia/Adelaide');
       assert.deepEqual(requests.slice(-2), ['ipwho.is', 'ipapi.co']);
       assert.equal((await read()).provider, 'ipapi.co');
+      assert.equal((await read()).policy.locale, 'en-AU');
       for (const frame of web.frames()) await ensure('Australia/Adelaide', frame);
       assert.equal(await web.evaluate(() => new Date('2026-01-15T00:00Z').getTimezoneOffset()), -630);
       await click('#reveal');
@@ -192,10 +199,12 @@ for (const channel of choices.length ? choices : ['chrome', 'msedge']) {
       await reloadZone('block', 'Asia/Tokyo', 'network');
       await ensure('Australia/Adelaide');
       assert.equal((await read()).lastSuccess, success);
+      assert.equal((await read()).policy.locale, 'en-AU');
       assert.ok(await popup.locator('#notice').isVisible());
       await shot('stale');
       await reloadZone('ok', 'Asia/Tokyo');
       await ensure('Asia/Tokyo');
+      assert.equal(await web.evaluate(() => navigator.language), 'ja-JP');
       await navigate('https://outside.test/now', 'Asia/Tokyo');
       network.mode = 'pending';
       const count = requests.length;

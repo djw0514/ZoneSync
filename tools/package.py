@@ -13,12 +13,12 @@ if not all(n.isdigit() for n in version.split(".")):
     raise ValueError("Bad manifest version")
 
 names = {
-    "manifest.json", "background.js", "providers.js", "settings.js",
+    "manifest.json", "background.js", "providers.js", "settings.js", "locales.js", "language-headers.js",
     "rules.js", "page.js", "bridge.js", "globe.svg",
     "popup.html", "popup.js", "popup.css", "early/catalog.js"
 }
 names.update(manifest["icons"].values())
-names.update(path.relative_to(EXT).as_posix() for kind in ("row", "pick")
+names.update(path.relative_to(EXT).as_posix() for kind in ("row", "pick", "locales", "select")
              for path in (EXT / "early").glob(kind + "-[0-9]*.js"))
 for file in manifest["content_scripts"]:
     assert set(file["js"]) <= names

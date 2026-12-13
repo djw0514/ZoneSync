@@ -1,5 +1,5 @@
 // A classic script shared by the isolated content script and extension pages.
-// Only the chosen time zone ever crosses into the page's own JavaScript world.
+// Only the selected time zone and locale cross into the page's JavaScript world.
 (() => {
   'use strict';
 
@@ -96,6 +96,6 @@
   }
 
   globalThis.ipTimeZoneRules = Object.freeze({
-    normalize, display, forTab, matchingRule, active, zoneFor, earlyPatterns
+    normalize, display, forTab, matchingRule, active, zoneFor, earlyPatterns, parse
   });
 })();

@@ -87,8 +87,11 @@ test('all packaged early scripts deliver exactly one expected name and remove te
   const picks = await Promise.all(Array.from({ length: width }, (_, i) => load('pick-' + i)));
   const deliveries = [];
   const context = vm.createContext({
-    window: { dispatchEvent: event => deliveries.push(event.detail) },
-    CustomEvent: class { constructor(type, { detail }) { assert.equal(type, 'ip-time-zone/change/v1'); this.detail = detail; } }
+    window: { dispatchEvent: event => {
+      assert.equal(event.detail.locale, null);
+      deliveries.push(event.detail.zone);
+    } },
+    CustomEvent: class { constructor(type, { detail }) { assert.equal(type, 'ip-time-zone/profile/v2'); this.detail = detail; } }
   });
   for (let i = 0; i < zones.length; i++) {
     rows[Math.floor(i / width)].runInContext(context);

@@ -21,6 +21,7 @@
     <symbol id="page" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M3 9h18M6 6.5h.2M9 6.5h.2"/></symbol>
     <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
     <symbol id="network" viewBox="0 0 24 24"><path d="M12 8v5M5 16v-3h14v3"/><rect x="9" y="2" width="6" height="6" rx="1.5"/><rect x="2" y="16" width="6" height="6" rx="1.5"/><rect x="16" y="16" width="6" height="6" rx="1.5"/></symbol>
+    <symbol id="language" viewBox="0 0 24 24"><path d="M2 5h12M8 2v3M12 5c-1 5-4 9-10 12M5 9c1 2 3 4 6 6M12 21l5-12 5 12M14 17h6"/></symbol>
   </svg>
   <main id="home">
     <header class="row between">
@@ -28,7 +29,7 @@
         <img src="icons/48.png" width="29" height="29" alt="">
         <h1>时区随行</h1>
       </div>
-      <label class="row switch">
+      <label class="row switch toggle">
         <span>跟随 IP</span>
         <input type="checkbox" role="switch" id="enabled" disabled>
         <span class="track"></span>
@@ -50,6 +51,14 @@
         </button>
       </div>
     </div>
+    <label class="row between language-line toggle">
+      <span class="row muted"><svg><use href="#language"/></svg>语言跟随 IP</span>
+      <span class="row language-value">
+        <span id="language-name">等待检测</span><span id="locale" hidden></span>
+        <input type="checkbox" role="switch" id="language-enabled" aria-label="语言跟随 IP" disabled>
+        <span class="track"></span>
+      </span>
+    </label>
     <p role="status" id="notice" class="notice" hidden></p>
 
     <section class="scope" aria-labelledby="scope-title">
@@ -124,12 +133,14 @@
     </dl>
     <article>
       <h2>切换网络后</h2>
-      <p>点击“立即同步”即可重新检测。已打开的网页会收到新时区，若网站缓存了旧时间，请刷新网页。</p>
+      <p>点击“立即同步”即可重新检测。已打开的网页会收到新的时区和语言。网站若缓存了旧设置，请刷新网页。</p>
+      <h2>语言跟随 IP</h2>
+      <p>按 IP 所在地区推断网页首选语言，调整语言请求头和默认日期、数字格式。关闭此项会保留时区同步。多语言地区的结果是估计值，网站账号设置可能优先。不会翻译网页或修改浏览器菜单。</p>
       <h2>哪些页面会生效</h2>
-      <p>以地址栏网址为准，嵌入页面跟随主页面。只调整普通网页的默认时区，不改系统时钟。浏览器内部页、扩展商店、后台 Worker 和网站指定的时区不受影响。</p>
+      <p>以地址栏网址为准，嵌入页面跟随主页面。仅作用于普通网页，不改系统时钟。浏览器内部页、扩展商店及后台 Worker 脚本不在覆盖范围内。</p>
       <h2>出口 IP 与隐私</h2>
       <p>通过 HTTPS 向 ipwho.is 查询，失败时尝试 ipapi.co。服务能看到请求的出口 IP。不会上传所访问的网址、清单或网页内容。</p>
-      <p>设置和上次同步结果保存在本机。完整 IP 只在本次浏览器会话中保存。暂停后停止查询并清除缓存的 IP 和时区。</p>
+      <p>设置和上次同步结果保存在本机。完整 IP 仅保留在本次会话中。暂停后停止查询并清除缓存的 IP、时区和语言。</p>
       <p>分流代理可能让查询服务与目标网站看到不同 IP。IP 定位结果也可能与实际位置有差异。</p>
     </article>
   </main>

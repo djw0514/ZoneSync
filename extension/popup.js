@@ -1,7 +1,9 @@
-import { defaults, intervals, rules } from './settings.js';
+import { defaults, intervals, rules, withDefaults } from './settings.js';
+import { activeLocale } from './locales.js';
 
 const byId = id => document.getElementById(id);
 const systemZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+const languageNames = new Intl.DisplayNames('zh-CN', { type: 'language' });
 const messages = {
   invalid: '查询结果无效',
   limit: '查询服务已限流',
@@ -84,7 +86,7 @@ function showStatus(text, kind = '') {
 }
 
 function renderSync() {
-  const { policy, lastSuccess, provider, error, earlyError, minutes } = state;
+  const { policy, lastSuccess, provider, error, earlyError, headerError, minutes } = state;
   const active = rules.active(policy);
   const busy = session.checking && active;
   const zone = active && policy.zone;
@@ -93,6 +95,14 @@ function renderSync() {
   document.querySelector('.hero').classList.toggle('inactive', !zone);
   byId('enabled').disabled = false;
   byId('enabled').checked = policy.enabled;
+  byId('language-enabled').checked = policy.languageEnabled;
+  byId('language-enabled').disabled = !policy.enabled;
+  const language = activeLocale(policy);
+  byId('locale').hidden = !language;
+  byId('locale').textContent = language ?? '';
+  byId('language-name').textContent = language ? languageNames.of(language.split('-')[0])
+    : !policy.enabled || !policy.languageEnabled ? '浏览器默认'
+    : zone ? '地区未知，使用原语言' : '等待检测';
   byId('minutes').value = String(minutes);
   byId('sync').disabled = !active || !!busy;
   byId('sync').classList.toggle('busy', !!busy);
@@ -108,10 +118,11 @@ function renderSync() {
   else if (busy) showStatus('正在检测出口 IP', 'wait');
   else if (error) {
     showStatus(lastSuccess ? '上次成功 ' + when : '尚未同步成功', 'warn');
-    note = (messages[error] || '查询失败') + (zone ? '，沿用上次同步的时区。' : '，暂用系统时区。');
+    note = (messages[error] || '查询失败') + (zone ? '，沿用上次同步结果。' : '，暂用浏览器默认设置。');
   } else if (lastSuccess) showStatus('已同步 · ' + time, 'success');
   else showStatus('等待首次检测', 'wait');
-  if (active && earlyError) note += '网页可能在加载后才应用时区。';
+  if (active && earlyError) note += '网页可能在加载后才应用设置。';
+  if (headerError) note += '语言请求头未能同步，请重新加载扩展。';
   byId('notice').textContent = note;
   byId('notice').hidden = !note;
   renderAddress();
@@ -191,7 +202,7 @@ async function reload() {
   ]);
   if (version !== readVersion) return;
   if (session.ip !== temp.ip) showAddress = false;
-  state = settings;
+  state = withDefaults(settings);
   session = temp;
   renderSync();
   renderSites();
@@ -223,6 +234,8 @@ for (const min of intervals) {
   byId('minutes').add(new Option(min === 60 ? '每 1 小时' : '每 ' + min + ' 分钟', min));
 }
 byId('enabled').addEventListener('change', event => change('enabled', event.target.checked));
+byId('language-enabled').addEventListener('change', event =>
+  change('language', event.target.checked, '语言设置已更新，刷新网页可重新请求内容'));
 byId('minutes').addEventListener('change', event => change('minutes', Number(event.target.value)));
 for (const radio of document.querySelectorAll('[name="scope"]')) {
   radio.addEventListener('change', () => change('scope', radio.value));
