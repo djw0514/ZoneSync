@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>时区随行</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body>
+  <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.5" ry="9.5"/><path d="M2.5 12h19"/></symbol>
+    <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 4v6h-6M4 20v-6h6M4.4 9a8.2 8.2 0 0 1 14.1-2L20 10M4 14l1.5 3a8.2 8.2 0 0 0 14.1-2"/></symbol>
+    <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="eye-off" viewBox="0 0 24 24"><path d="m3 3 18 18M9.2 5.5c6.8-2.4 11.3 3.4 12.8 6.5a18 18 0 0 1-3.2 4.1M6 6.6A18 18 0 0 0 2 12s4 8 12 7l1.5-.5M9.6 10.4a3 3 0 0 0 4 4"/></symbol>
+    <symbol id="right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="back" viewBox="0 0 24 24"><path d="m10 5-7 7 7 7M4 12h17"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.75v.5"/></symbol>
+    <symbol id="page" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M3 9h18M6 6.5h.2M9 6.5h.2"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="network" viewBox="0 0 24 24"><path d="M12 8v5M5 16v-3h14v3"/><rect x="9" y="2" width="6" height="6" rx="1.5"/><rect x="2" y="16" width="6" height="6" rx="1.5"/><rect x="16" y="16" width="6" height="6" rx="1.5"/></symbol>
+  </svg>
+  <main id="home">
+    <header class="row between">
+      <div class="row brand">
+        <img src="icons/48.png" width="29" height="29" alt="">
+        <h1>时区随行</h1>
+      </div>
+      <label class="row switch">
+        <span>跟随 IP</span>
+        <input type="checkbox" role="switch" id="enabled" disabled>
+        <span class="track"></span>
+      </label>
+    </header>
+
+    <section class="hero" aria-label="时区时钟">
+      <div class="row zone-line"><svg><use href="#globe"/></svg><span id="zone">正在读取时区</span></div>
+      <div class="clock" aria-live="off"><span id="hm">--:--</span><span id="seconds">:--</span></div>
+      <div class="row date-line"><span id="date">--</span><span id="offset">UTC</span></div>
+    </section>
+
+    <div class="row between ip-line">
+      <span class="row muted"><svg><use href="#network"/></svg><span id="ip-label">出口 IP</span></span>
+      <div class="row ip-value">
+        <span id="ip">等待检测</span>
+        <button type="button" id="reveal" class="icon" aria-label="显示完整 IP" title="显示完整 IP" hidden>
+          <svg><use href="#eye"/></svg>
+        </button>
+      </div>
+    </div>
+    <p role="status" id="notice" class="notice" hidden></p>
+
+    <section class="scope" aria-labelledby="scope-title">
+      <div class="row between section-title">
+        <h2 id="scope-title">生效范围</h2>
+        <button id="manage" type="button" class="link row">管理清单<span id="count">0</span><svg><use href="#right"/></svg></button>
+      </div>
+      <div class="segments" role="radiogroup" aria-label="生效范围">
+        <label><input name="scope" type="radio" value="all"><span>所有网站</span></label>
+        <label><input name="scope" type="radio" value="list"><span>仅指定网站</span></label>
+      </div>
+      <div class="row between current-site">
+        <div class="row site-name"><svg><use href="#page"/></svg><span id="host">当前页面</span></div>
+        <span id="site-status" class="row"></span>
+        <button type="button" class="link row" id="quick-add" hidden><svg><use href="#plus"/></svg>添加网站</button>
+      </div>
+    </section>
+
+    <section class="row between sync">
+      <div class="row">
+        <label for="minutes">自动检测</label>
+        <select id="minutes" aria-label="自动检测间隔"></select>
+      </div>
+      <button class="primary row" id="sync" disabled><svg><use href="#refresh"/></svg><span>立即同步</span></button>
+    </section>
+    <footer class="row between">
+      <span class="row status" role="status"><span id="dot"></span><span id="status">正在读取设置</span></span>
+      <button class="link row subtle" id="help"><svg><use href="#info"/></svg>使用与隐私</button>
+    </footer>
+  </main>
+
+  <main id="sites" hidden>
+    <header class="row between">
+      <div class="row"><button class="icon back" aria-label="返回主页"><svg><use href="#back"/></svg></button><h1>指定网站</h1></div>
+      <span id="rule-total" class="muted"></span>
+    </header>
+    <div class="row between hint" id="all-hint" hidden>
+      <span>当前对所有网站生效</span><button class="link" id="use-list">切换到仅指定网站</button>
+    </div>
+    <section id="shortcuts">
+      <div class="row site-name"><svg><use href="#page"/></svg><span id="current-url"></span></div>
+      <div class="row shortcut-buttons">
+        <button type="button" class="secondary" id="add-site">添加整个网站</button>
+        <button type="button" class="secondary" id="add-page">仅添加此页面</button>
+      </div>
+    </section>
+    <form class="row" id="rule-form">
+      <input type="text" id="rule" placeholder="输入域名或网页地址" aria-label="域名或网页地址" autocomplete="off" spellcheck="false" maxlength="2048" required>
+      <button class="primary" type="submit">添加</button>
+    </form>
+    <p class="note" id="feedback" role="status" hidden></p>
+    <ul id="rule-list" aria-label="网站清单"></ul>
+    <p id="empty" class="muted">清单为空，选择“仅指定网站”后将暂停同步。</p>
+    <section class="examples">
+      <h2>填写示例</h2>
+      <dl>
+        <dt>example.com</dt><dd>仅此域名</dd>
+        <dt>*.example.com</dt><dd>主域名和所有子域名</dd>
+        <dt>example.com/work/*</dt><dd>指定路径下的网页</dd>
+        <dt>https://example.com/a</dt><dd>精确到协议和路径</dd>
+      </dl>
+      <p>忽略查询参数和 # 锚点。未写协议时同时匹配 HTTP 和 HTTPS，未写端口时匹配所有端口。</p>
+    </section>
+  </main>
+
+  <main id="about" hidden>
+    <header class="row"><button class="icon back" aria-label="返回主页"><svg><use href="#back"/></svg></button><h1>使用与隐私</h1></header>
+    <dl class="details">
+      <dt>系统时区</dt><dd id="system-zone"></dd>
+      <dt>最近成功同步</dt><dd id="success-at"></dd>
+      <dt>查询来源</dt><dd id="provider"></dd>
+    </dl>
+    <article>
+      <h2>切换网络后</h2>
+      <p>点击“立即同步”即可重新检测。已打开的网页会收到新时区，若网站缓存了旧时间，请刷新网页。</p>
+      <h2>哪些页面会生效</h2>
+      <p>以地址栏网址为准，嵌入页面跟随主页面。只调整普通网页的默认时区，不改系统时钟。浏览器内部页、扩展商店、后台 Worker 和网站指定的时区不受影响。</p>
+      <h2>出口 IP 与隐私</h2>
+      <p>通过 HTTPS 向 ipwho.is 查询，失败时尝试 ipapi.co。服务能看到请求的出口 IP。不会上传所访问的网址、清单或网页内容。</p>
+      <p>设置和上次同步结果保存在本机。完整 IP 只在本次浏览器会话中保存。暂停后停止查询并清除缓存的 IP 和时区。</p>
+      <p>分流代理可能让查询服务与目标网站看到不同 IP。IP 定位结果也可能与实际位置有差异。</p>
+    </article>
+  </main>
+  <div class="toast" id="toast" role="alert" hidden></div>
+</body>
+</html>
